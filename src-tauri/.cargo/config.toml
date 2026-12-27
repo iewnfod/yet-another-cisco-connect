@@ -1,0 +1,11 @@
+# Cargo reads this file when it runs in `src-tauri` (including through
+# `tauri dev` / `tauri build`).
+#
+# Building the Tauri dependency tree in full starts one rustc per core by
+# default. Each of them can take more than a gigabyte during code generation,
+# which is enough to push a desktop machine into memory pressure.
+
+[build]
+# Upper bound on concurrent build processes. Raise it only on machines with
+# plenty of free memory; lowering it to 1 trades speed for a smaller footprint.
+jobs = 2

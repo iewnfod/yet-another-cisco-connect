@@ -20,8 +20,34 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+# Persistent key-value store; serialization is swapped to TOML in config.rs.
+tauri-plugin-store = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+toml = "0.9"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+libc = "0.2"
+bytes = "1"
+atomic-waker = "1"
+hickory-proto = "0.26"
+# Pinned: OpenConnect 9.20. `rust-dns` is off to avoid pulling hickory + tokio resolver deps.
+anyconnect = { version = "=0.1.2", default-features = false, features = ["static"] }
+smoltcp = { version = "0.14", default-features = false, features = [
+  "std",
+  "medium-ip",
+  "proto-ipv4",
+  "socket-tcp",
+  "socket-udp",
+  "socket-tcp-cubic",
+] }
+
+[features]
+# Loads the bundled frontend instead of the dev server. `tauri build` enables
+# it; a plain `cargo build --features custom-protocol` does the same.
+custom-protocol = ["tauri/custom-protocol"]
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -31,3 +57,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[dev-dependencies]
+# The mock runtime lets the authentication bridge be tested without a window.
+tauri = { version = "2", features = ["test"] }
