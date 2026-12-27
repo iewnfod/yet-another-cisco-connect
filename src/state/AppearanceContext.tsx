@@ -22,6 +22,8 @@ export interface Appearance {
   ink: string;
   /** Text color for the area behind the cards. */
   backdropInk: string;
+  /** What lies behind the cards: the profile's own setting, or one of the application's shapes. */
+  backdrop: "profile" | "bars" | "gear";
   backdropUrl: string | null;
   logoUrl: string | null;
 }
@@ -35,9 +37,12 @@ const DARK_INK = "#1A1A1A";
 
 export function AppearanceProvider({
   profile,
+  backdrop = "profile",
   children,
 }: {
   profile?: Profile;
+  /** What lies behind: the profile's photo or color, or one of the application's shapes. */
+  backdrop?: Appearance["backdrop"];
   children: ReactNode;
 }) {
   const { config, imageUrl } = useConfig();
@@ -45,9 +50,10 @@ export function AppearanceProvider({
   const appearance = useMemo<Appearance>(() => {
     const accent = normalizeHex(config?.settings.accentColor, DEFAULT_ACCENT);
     const cardColor = normalizeHex(profile?.backgroundColor, DEFAULT_CARD);
-    const backdropUrl = imageUrl(profile?.backgroundImage);
-    // A photo is dimmed by the backdrop, so text on it is always light.
-    const dark = backdropUrl !== null || luminance(cardColor) < DARK;
+    const backdropUrl = backdrop === "profile" ? imageUrl(profile?.backgroundImage) : null;
+    // A photo is dimmed by the backdrop and the application's shapes are on a dark ground,
+    // so text on either is always light.
+    const dark = backdrop !== "profile" || backdropUrl !== null || luminance(cardColor) < DARK;
     return {
       profile: profile ?? null,
       themeColor: normalizeHex(profile?.themeColor, accent),
@@ -55,10 +61,11 @@ export function AppearanceProvider({
       cardColor,
       ink: inkOn(cardColor),
       backdropInk: dark ? LIGHT_INK : DARK_INK,
+      backdrop: backdrop ?? "profile",
       backdropUrl,
       logoUrl: imageUrl(profile?.logo),
     };
-  }, [config, imageUrl, profile]);
+  }, [backdrop, config, imageUrl, profile]);
 
   return <AppearanceContext.Provider value={appearance}>{children}</AppearanceContext.Provider>;
 }

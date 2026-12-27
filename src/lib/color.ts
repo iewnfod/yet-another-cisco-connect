@@ -45,6 +45,12 @@ export function channels(hex: string): [number, number, number] {
   return [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16)) as [number, number, number];
 }
 
+/** A `#RRGGBB` color scaled towards black, as `#RRGGBB`. */
+export function darkened(hex: string, factor: number): string {
+  const [r, g, b] = channels(hex).map((value) => Math.round(value * factor));
+  return `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** `rgba()` form of a color, for translucent cards. */
 export function withAlpha(hex: string, alpha: number): string {
   const [r, g, b] = channels(hex);
