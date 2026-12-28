@@ -484,9 +484,11 @@ sequenceDiagram
 | 认证提示 | 通过 PolKit 弹出，要求桌面会话中有 PolKit 认证代理。本机满足 | 已验证 |
 | 配置文件权限 | `op` 读取 `~/.config/1Password/settings/settings.json`，权限必须是 600，否则跳过读取并报集成不可用 | 社区报告 |
 | 调用方所有权限制 | 2023 年 6 月之前，调用方二进制及其上级目录必须由 root 拥有。1Password for Linux 8.10 起取消 | 社区帖中 1Password 员工确认 |
-| 无 PTY 被拒 | 进程不在 PTY 中运行，且桌面环境没有提供 GNOME 会话变量时，桌面应用拒绝连接。来源是 2026-03 的社区报告，环境为 COSMIC。报告者在 GNOME 的 X11 和 Wayland 下都不复现。临时办法是用 `script` 创建 PTY | 社区报告，本机未实测 |
+| 无控制终端被拒 | 1Password 只向有控制终端的进程授予 `op` 授权（官方文档：authorization is confined to a terminal session）。进程没有控制终端时 `op` 无法建立授权：桌面应用日志为 `failed to update client info: InvalidClientInfo` 后断开，`op` 侧报 `authorization timeout`。授权一旦建立，10 分钟滑动窗口内不再要求授权，并且不绑定具体的 tty。来源最初是 2026-03 的社区报告（COSMIC，称 GNOME 下不复现）；本机 GNOME + Wayland 下实测存在 | 本机实测，2026-12-28 |
 
-最后一条对本应用的影响：Tauri 应用从桌面启动器启动时没有控制终端，属于同一场景。本机是 GNOME + Wayland，与报告中不复现的环境相同。
+最后一条对本应用的影响：Tauri 应用从桌面启动器启动时没有控制终端，属于同一场景，本机已复现（从启动台启动失败，从终端启动正常，两者交替验证）。处理方式：应用检测到自身没有控制终端时，为每个 `op` 子进程分配一个伪终端作为控制终端（`src-tauri/src/onepassword.rs`），`op` 的标准输入输出保持重定向，不经过伪终端。由于授权窗口不绑定 tty，每次调用新建伪终端即可，不需要常驻进程。
+
+验证时注意两点：`op whoami` 在桌面集成模式下总是报 `account is not signed in`，不能用它判断授权状态，要用 `op vault list`；`cargo run` / `cargo test` 启动的进程继承 shell 的控制终端，复现不了这个问题，必须用 `setsid` 去掉控制终端再测。
 
 ### 7.4 读取凭证
 
@@ -528,8 +530,8 @@ flowchart TD
 | 风险 | 说明 | 处理方向 |
 |---|---|---|
 | 无法零交互 | 授权模型决定 | 界面上说明。连接前预检 |
-| 无 PTY 被拒 | 非 GNOME 环境可能失败 | 用 `openpty` + `setsid` 给 `op` 一个 PTY。需要实测 |
-| 会话与 PTY 绑定 | Linux 上会话凭证基于 tty 和启动时间。每次新建 PTY 都是新会话 | 让一个常驻子进程持有同一个 PTY，在其上执行 `op`。需要实测 |
+| 无控制终端被拒 | 从启动器启动的应用没有控制终端，GNOME 下同样被拒，已实测 | 已处理：没有控制终端时给 `op` 分配一个伪终端作为控制终端（`posix_openpt` + `setsid` + `TIOCSCTTY`） |
+| 会话与 PTY 绑定 | 每次调用新建 PTY 都是一个新会话 | 已实测：授权窗口不绑定 tty，同一用户会话内新建的 PTY 在 10 分钟窗口内直接可用，不需要常驻进程。只在同一 cgroup scope 内验证过 |
 | 授权范围 | 整个账户 | 只读取配置里声明的引用 |
 | 企业策略 | 管理员可以关闭 CLI 集成 | 检测错误并提示 |
 | 外部依赖 | `op` 和桌面应用版本需要匹配 | 启动时检测并提示 |

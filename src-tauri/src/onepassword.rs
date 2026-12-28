@@ -3,13 +3,25 @@
 //! There is no Rust SDK. Secrets are read by running `op read` in a child
 //! process. When the desktop app's integration session has expired, the user
 //! confirms a PolKit prompt before `op` returns, so one call may take long.
+//!
+//! The desktop app grants that authorization only to a process with a
+//! controlling terminal: it is bound to a "terminal session". An app started
+//! from a launcher has none, and `op` is then refused (`InvalidClientInfo` in
+//! the app's log). When this process has no controlling terminal, `op` is
+//! given a pseudo-terminal as its controlling terminal instead. The pty is
+//! not used for I/O; the standard streams stay redirected, so no secret
+//! passes through it.
 
 use std::{
-    ffi::OsStr,
+    ffi::{CStr, CString, OsStr},
     fs, io,
-    os::unix::fs::PermissionsExt,
+    os::{
+        fd::{FromRawFd, OwnedFd},
+        unix::{fs::PermissionsExt, process::CommandExt},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -71,6 +83,93 @@ fn is_executable_file(path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
+/// Whether this process has a controlling terminal.
+///
+/// A process neither gains nor loses its controlling terminal while it runs,
+/// so this is decided once.
+fn has_controlling_terminal() -> bool {
+    static HAS: OnceLock<bool> = OnceLock::new();
+    *HAS.get_or_init(|| {
+        // SAFETY: opens the device that always names this process's
+        // controlling terminal, if any; the descriptor is closed again.
+        unsafe {
+            let fd = libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+            if fd == -1 {
+                return false;
+            }
+            libc::close(fd);
+            true
+        }
+    })
+}
+
+/// Master end of a pseudo-terminal, whose slave is made the child's
+/// controlling terminal. The master stays open until `run` returns; see the
+/// module notes for why `op` needs this.
+struct ControllingPty {
+    /// Never read or written: holding it open is what keeps the terminal
+    /// alive for the child. Closing it would hang up the child's terminal.
+    #[allow(dead_code)]
+    master: OwnedFd,
+    slave_path: CString,
+}
+
+impl ControllingPty {
+    /// Opens a fresh pseudo-terminal pair. `None` when the system has no
+    /// pseudo-terminal available; the caller then runs `op` as before.
+    fn open() -> Option<Self> {
+        // SAFETY: every call operates on the master opened two lines above
+        // or on a path obtained from it; each failure closes the master.
+        unsafe {
+            let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            if master == -1 {
+                return None;
+            }
+            if libc::grantpt(master) == -1 || libc::unlockpt(master) == -1 {
+                libc::close(master);
+                return None;
+            }
+            let mut buffer = [0 as libc::c_char; 256];
+            if libc::ptsname_r(master, buffer.as_mut_ptr(), buffer.len()) != 0 {
+                libc::close(master);
+                return None;
+            }
+            let slave_path = CStr::from_ptr(buffer.as_ptr()).to_owned();
+            Some(Self {
+                // SAFETY: `master` is a fresh, owned descriptor.
+                master: OwnedFd::from_raw_fd(master),
+                slave_path,
+            })
+        }
+    }
+
+    /// Makes the slave the controlling terminal of the calling process.
+    ///
+    /// Runs in the forked child between `fork` and `exec`, so it only uses
+    /// async-signal-safe calls.
+    fn attach(&self) -> io::Result<()> {
+        // SAFETY: the caller is a freshly forked child and not a process-group
+        // leader, so `setsid` succeeds; the other calls use a path owned by
+        // `self` and a descriptor opened and closed within this function.
+        unsafe {
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            let slave = libc::open(self.slave_path.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
+            if slave == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            let attached = libc::ioctl(slave, libc::TIOCSCTTY, 0) != -1;
+            let error = (!attached).then(io::Error::last_os_error);
+            libc::close(slave);
+            match error {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
+        }
+    }
+}
+
 /// The `op` executable located on `PATH`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpCli {
@@ -118,12 +217,26 @@ impl OpCli {
     /// Runs `op` with the given arguments and waits up to `timeout`.
     fn run(&self, args: &[&str], timeout: Duration) -> Result<Output, OpError> {
         // stdin is closed so that `op` never waits for terminal input.
-        let mut child = Command::new(&self.path)
+        let mut command = Command::new(&self.path);
+        command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+            .stderr(Stdio::piped());
+        // See the module notes: without a controlling terminal the desktop app
+        // refuses to authorize `op`. The master is held until this function
+        // returns so the terminal outlives the child.
+        let pty = (!has_controlling_terminal())
+            .then(ControllingPty::open)
+            .flatten()
+            .map(Arc::new);
+        if let Some(child_pty) = pty.clone() {
+            // SAFETY: `attach` only calls async-signal-safe functions.
+            unsafe {
+                command.pre_exec(move || child_pty.attach());
+            }
+        }
+        let mut child = command.spawn()?;
         let deadline = Instant::now() + timeout;
         loop {
             match child.try_wait()? {
@@ -253,6 +366,17 @@ mod tests {
         let result = cli.run(&["read", PASSWORD], Duration::from_millis(300));
         assert!(matches!(result, Err(OpError::TimedOut)));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn op_gets_a_controlling_terminal() {
+        // Under `cargo test` this process has no controlling terminal, so the
+        // child gets one from a pty; started from a terminal it inherits it.
+        let (_directory, cli) =
+            fake_cli("if (exec 3<>/dev/tty) 2>/dev/null; then echo tty; else echo notty; fi");
+        let output = cli.run(&[], QUICK_TIMEOUT).unwrap();
+        assert_eq!(decode(output.stdout).unwrap(), "tty");
     }
 
     /// Creates an executable shell script named `op` in a temporary directory.
