@@ -1,0 +1,51 @@
+name: Trigger AUR publish
+
+# Runs after the Release workflow completes, then dispatches aur.yml.
+#
+# Why `workflow_run` rather than a job inside Release, or a dispatch sent
+# from inside Release: a run started by a `release` event has its
+# GITHUB_TOKEN permissions stripped, so `gh api POST /dispatches` from there
+# answers 403 "Resource not accessible by integration". A `workflow_run` run
+# has normal permissions. The dispatch endpoint is covered by `contents:
+# write`, not `actions: write`. The dispatched workflow still starts, because
+# repository_dispatch is one of the two documented exceptions to the rule
+# that events created with GITHUB_TOKEN do not start new runs.
+#
+# Why not `on: release: published` in aur.yml: at publish time the assets
+# have not been uploaded yet. Waiting for Release to conclude means both
+# .deb files are already on the release when aur.yml runs.
+#
+# The completed Release run's head_branch is the tag (e.g. v0.1.0). When
+# Release was dispatched manually on master there is no tag; stop rather
+# than guess.
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+
+jobs:
+  trigger:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Dispatch publish-aur
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.event.workflow_run.head_branch }}"
+          if [[ -z "${tag}" || "${tag}" == "master" ]]; then
+            echo "::error::No release tag found (head_branch=${tag}); aborting" >&2
+            exit 1
+          fi
+          echo "::notice::Dispatching publish-aur for tag ${tag}"
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${{ github.repository }}/dispatches" \
+            -f event_type=publish-aur \
+            -f "client_payload[tag]=${tag}"

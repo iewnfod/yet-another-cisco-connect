@@ -8,6 +8,7 @@
 
 - `docs/research.md`：技术调研、验证记录和已知陷阱
 - `docs/design/`：界面设计稿
+- `docs/RELEASE.md`：发布流程、AUR 推送与所需 secret
 
 ## 环境要求
 
@@ -131,6 +132,8 @@ cargo test                       # src-tauri
 cargo clippy --all-targets -- -D warnings
 pnpm build
 ```
+
+发布 Release 和推送 AUR 由 GitHub Actions 完成，步骤和所需 secret 见 `docs/RELEASE.md`。
 
 图标从 `assets/` 下的 SVG 生成。应用图标由 Tauri CLI 生成各平台的全部尺寸；托盘图标有未连接、连接中、已连接三张，用 `rsvg-convert` 渲染：
 

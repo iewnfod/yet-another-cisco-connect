@@ -1,0 +1,207 @@
+name: Release
+
+# Builds the Linux bundles and uploads them to the GitHub Release that
+# triggered this run. When the whole run succeeds, aur-trigger.yml dispatches
+# aur.yml, which repackages the two .deb files as the AUR package
+# `yet-another-cisco-connect-bin`.
+#
+# Triggers:
+#   release: published  — the normal path. Publish a release; assets follow.
+#   workflow_dispatch   — re-run on an existing tag. Pick the tag as the ref
+#                         when dispatching: every step below reads and uploads
+#                         by `github.ref_name`, so it has to be the tag.
+#
+# No updater: the app does not use the updater plugin, so there is no
+# TAURI_SIGNING_PRIVATE_KEY and no latest.json. Only the bundle files are
+# uploaded.
+#
+# Only Linux is built. README states macOS is unverified and Windows is
+# unsupported.
+#
+# ubuntu-22.04 keeps the glibc baseline low so the .deb also installs on
+# older Debian/Ubuntu releases.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: "--target x86_64-unknown-linux-gnu"
+            deb_arch: amd64
+          - platform: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            args: "--target aarch64-unknown-linux-gnu"
+            deb_arch: arm64
+
+    runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: write
+
+    env:
+      # Pinned so the build is reproducible; bump together with the Arch
+      # package when Arch moves on.
+      LIBXML2_VERSION: "2.15.4"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: latest
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # libclang-dev: bindgen (anyconnect-sys). zlib1g-dev: libz, linked
+      # dynamically — its soname is the same on Ubuntu and Arch.
+      # cmake: building the static libxml2 in a later step (needs >= 3.18;
+      # listed explicitly rather than relying on the runner image).
+      # libappindicator3-dev is NOT a runtime dependency: the tray uses
+      # linux-ksni. It is here because tauri-cli's bundler looks the
+      # appindicator library up with pkg-config whenever the `tray-icon`
+      # feature is on, and panics if it cannot find one.
+      # libssl-dev and libxml2-dev are deliberately absent: both libraries
+      # are linked statically (see the next steps). Leaving them out means
+      # a build that silently fell back to the system copies would fail here
+      # instead of producing a .deb that cannot start on Arch.
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            cmake \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            xdg-utils \
+            libclang-dev \
+            zlib1g-dev
+
+      # aur.yml derives the .deb asset names from the tag; tauri-action
+      # derives them from tauri.conf.json. A mismatch would only surface as
+      # a failed download in aur.yml, so stop here with a clear message.
+      - name: Check tag matches tauri.conf.json version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          ver="${tag#v}"
+          conf="$(jq -r '.version' src-tauri/tauri.conf.json)"
+          if [[ "${ver}" != "${conf}" ]]; then
+            echo "::error::tag ${tag} implies version ${ver}, but tauri.conf.json says ${conf}"
+            exit 1
+          fi
+          echo "version=${ver}" >> "$GITHUB_ENV"
+
+      # Ubuntu's libxml2 is 2.9 (soname libxml2.so.2); Arch ships 2.15
+      # (libxml2.so.16). A binary linked against Ubuntu's copy does not start
+      # on Arch, and the AUR package repackages this exact .deb.
+      # anyconnect-sys honours ANYCONNECT_LIBXML2_DIR and still emits
+      # `-lxml2`; with only a .a under <prefix>/lib, and that directory ahead
+      # of the system ones, the linker takes the static copy.
+      # iconv/modules/programs/tests are off so libxml2.a needs nothing
+      # beyond zlib.
+      - name: Build static libxml2
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="${RUNNER_TEMP}/libxml2-src"
+          build="${RUNNER_TEMP}/libxml2-build"
+          prefix="${RUNNER_TEMP}/libxml2-static"
+          git clone --depth 1 --branch "v${LIBXML2_VERSION}" \
+            https://github.com/GNOME/libxml2.git "${src}"
+          cmake -S "${src}" -B "${build}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${prefix}" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DLIBXML2_WITH_PROGRAMS=OFF \
+            -DLIBXML2_WITH_TESTS=OFF \
+            -DLIBXML2_WITH_ICONV=OFF \
+            -DLIBXML2_WITH_MODULES=OFF
+          cmake --build "${build}" --parallel "$(nproc)"
+          cmake --install "${build}"
+          ls -la "${prefix}/lib"
+          echo "ANYCONNECT_LIBXML2_DIR=${prefix}" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Snapshot the hand-written release title and body BEFORE tauri-action
+      # runs, then feed them back (releaseName / releaseBody) so its release
+      # update leaves the metadata unchanged and only the assets are added.
+      - name: Read existing release title and notes
+        id: release_meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="$(gh release view '${{ github.ref_name }}' --json name --jq '.name')"
+          body="$(gh release view '${{ github.ref_name }}' --json body --jq '.body')"
+          {
+            echo "name=${name}"
+            echo "body<<BODY_EOF"
+            echo "${body}"
+            echo "BODY_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # `--features bundled-openssl` (src-tauri/Cargo.toml) makes anyconnect-sys
+      # build OpenSSL from source and link it statically, for the same reason
+      # as the libxml2 step above.
+      - name: Build tauri app and upload artifacts
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: ${{ steps.release_meta.outputs.name }}
+          releaseBody: ${{ steps.release_meta.outputs.body }}
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }} --features bundled-openssl
+
+      # Guards the two steps above: a .deb that still references the host's
+      # libssl/libcrypto/libxml2 must not reach the AUR. This step failing
+      # makes the Release run conclude as `failure`, and aur-trigger.yml only
+      # dispatches on `success`.
+      - name: Check .deb linkage
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb="src-tauri/target/${{ matrix.target }}/release/bundle/deb/yet-another-cisco-connect_${version}_${{ matrix.deb_arch }}.deb"
+          tmp="$(mktemp -d)"
+          bsdtar -xOf "${deb}" 'data.tar.*' | bsdtar -xf - -C "${tmp}"
+          bin="${tmp}/usr/bin/yet-another-cisco-connect"
+          {
+            echo "## ELF NEEDED — ${deb##*/}"
+            echo '```'
+            readelf -d "${bin}" | grep NEEDED
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if readelf -d "${bin}" | grep -E 'NEEDED.*(libssl|libcrypto|libxml2)'; then
+            echo "::error::${bin} still links libssl/libcrypto/libxml2 dynamically" >&2
+            exit 1
+          fi

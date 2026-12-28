@@ -58,6 +58,10 @@ smoltcp = { version = "0.14", default-features = false, features = [
 # Loads the bundled frontend instead of the dev server. `tauri build` enables
 # it; a plain `cargo build --features custom-protocol` does the same.
 custom-protocol = ["tauri/custom-protocol"]
+# Builds OpenSSL from source and links it statically. The release workflow
+# enables this so the .deb does not depend on the build host's libssl soname
+# (Ubuntu ships 3.x, Arch ships 4.x). Local builds keep using the system library.
+bundled-openssl = ["anyconnect/vendored-openssl"]
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

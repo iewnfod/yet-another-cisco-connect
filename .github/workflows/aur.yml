@@ -1,0 +1,210 @@
+name: Publish to AUR
+
+# Publishes the `yet-another-cisco-connect-bin` package to the Arch User
+# Repository.
+#
+# Triggered by aur-trigger.yml's `publish-aur` dispatch after the Release
+# workflow finished successfully, so both .deb files are already on the
+# release. Also supports a manual `workflow_dispatch` with an explicit tag
+# to re-publish without re-running Release.
+#
+# Required repo secret:
+#   AUR_SSH_PRIVATE_KEY — OpenSSH private key whose public half is registered
+#                          on the AUR account that owns the package. The very
+#                          first push creates the package on AUR.
+#
+# See docs/RELEASE.md for the release procedure.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.1.0)"
+        required: true
+        type: string
+  repository_dispatch:
+    # Fired by aur-trigger.yml with {tag: "<release tag>"} in the client
+    # payload. Runs on the DEFAULT branch (master), so it always uses the
+    # current workflow code.
+    types: [publish-aur]
+
+# Two pushes must not race on the same AUR ssh://git remote.
+concurrency:
+  group: aur-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: rel
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          PAYLOAD_TAG: ${{ github.event.client_payload.tag }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-${PAYLOAD_TAG}}"
+          [[ -n "${tag}" ]] || { echo "No release tag resolved" >&2; exit 1; }
+          # AUR pkgver is the version without the leading "v".
+          case "${tag}" in
+            v*) ver="${tag#v}" ;;
+            *)  ver="${tag}" ;;
+          esac
+          # pkgver must not contain "-" or start with "."; a pre-release tag
+          # like v0.2.0-rc1 is not publishable to AUR.
+          if [[ "${ver}" == *-* || "${ver}" == .* ]]; then
+            echo "::error::version '${ver}' is not a valid AUR pkgver (no '-' allowed, must not start with '.')" >&2
+            exit 1
+          fi
+          {
+            echo "tag=${tag}"
+            echo "pkgver=${ver}"
+          } >> "$GITHUB_OUTPUT"
+
+      # Asset names follow tauri-bundler: {productName}_{version}_{arch}.deb
+      # with dpkg arches. Release has already uploaded them; a failed download
+      # here is a real problem (missing asset / network) and should surface.
+      - name: Fetch release .deb assets and compute sha256
+        id: sums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          tag="${{ steps.rel.outputs.tag }}"
+          pkgver="${{ steps.rel.outputs.pkgver }}"
+
+          declare -A assets=(
+            [amd64]="yet-another-cisco-connect_${pkgver}_amd64.deb"
+            [arm64]="yet-another-cisco-connect_${pkgver}_arm64.deb"
+          )
+
+          for darch in amd64 arm64; do
+            name="${assets[$darch]}"
+            gh release download "${tag}" \
+              --repo "${{ github.repository }}" \
+              --pattern "${name}" \
+              --dir assets
+            sum="$(sha256sum "assets/${name}" | awk '{print $1}')"
+            case "${darch}" in
+              amd64) echo "SHA256_AMD64=${sum}" >> "$GITHUB_OUTPUT" ;;
+              arm64) echo "SHA256_ARM64=${sum}" >> "$GITHUB_OUTPUT" ;;
+            esac
+            echo "::notice::${name} sha256=${sum}"
+          done
+
+      - name: Render PKGBUILD
+        env:
+          PKGVER: ${{ steps.rel.outputs.pkgver }}
+          PKGREL: "1"
+          SHA256_AMD64: ${{ steps.sums.outputs.SHA256_AMD64 }}
+          SHA256_ARM64: ${{ steps.sums.outputs.SHA256_ARM64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          # Substitute ONLY the named placeholders — $pkgver, $srcdir,
+          # ${source_*[0]} in the PKGBUILD body stay for makepkg to interpret.
+          envsubst '${PKGVER} ${PKGREL} ${SHA256_AMD64} ${SHA256_ARM64}' \
+            < .aur/PKGBUILD > out/PKGBUILD
+
+          echo "===== rendered out/PKGBUILD ====="
+          cat out/PKGBUILD
+
+      # namcap is Arch-only, so it cannot be apt-installed on the Ubuntu
+      # runner. Two portable checks cover what can go wrong at render time:
+      #   1. bash -n — syntax.
+      #   2. leftover-placeholder scan — a broken envsubst.
+      # Structural validation is done by `makepkg --printsrcinfo` further down.
+      - name: Lint rendered PKGBUILD
+        run: |
+          set -euo pipefail
+          bash -n out/PKGBUILD
+          if grep -nE '\$\{(PKGVER|PKGREL|SHA256_AMD64|SHA256_ARM64)\}' out/PKGBUILD; then
+            echo "::error::Unsubstituted placeholder found in PKGBUILD" >&2
+            exit 1
+          fi
+          echo "PKGBUILD OK: syntax valid, no leftover placeholders"
+
+      - name: Set up SSH for AUR
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          # Trust AUR's host up front so the first git push does not hang on
+          # an interactive yes/no prompt.
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+
+          # Tight perms; strip any stray CRLF the secrets UI may have added.
+          printf '%s\n' "${AUR_SSH_PRIVATE_KEY}" > ~/.ssh/aur_key
+          chmod 600 ~/.ssh/aur_key
+          {
+            echo "Host aur.archlinux.org"
+            echo "    User aur"
+            echo "    IdentityFile ~/.ssh/aur_key"
+            echo "    StrictHostKeyChecking accept-new"
+            echo "    IdentitiesOnly yes"
+          } >> ~/.ssh/config
+
+      - name: Clone or init AUR repo
+        env:
+          PKG: yet-another-cisco-connect-bin
+        run: |
+          set -euo pipefail
+          # `git clone` works once the package exists on AUR. For a brand-new
+          # package the remote repo does not exist yet, clone fails with
+          # "repository not found", and we init locally instead; the first
+          # push creates the package. If clone fails for any other reason
+          # (auth, network), wipe whatever it left behind so `git -C aur`
+          # never hits a half-written .git.
+          if git clone "ssh://aur@aur.archlinux.org/${PKG}.git" aur; then
+            echo "Cloned existing AUR repo."
+          else
+            clone_rc=$?
+            echo "::warning::git clone failed (rc=${clone_rc}); initializing a fresh local repo."
+            rm -rf aur
+            mkdir -p aur
+            git -C aur init -q -b master
+            git -C aur remote add origin "ssh://aur@aur.archlinux.org/${PKG}.git"
+          fi
+          git -C aur rev-parse --git-dir >/dev/null
+
+      - name: Generate .SRCINFO
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq pacman-package-manager
+          # makepkg refuses to run as root, so use a non-root tmpdir.
+          work="$(mktemp -d)"
+          cp out/PKGBUILD "${work}/PKGBUILD"
+          # --printsrcinfo derives metadata from the PKGBUILD header without
+          # downloading sources.
+          (cd "${work}" && makepkg --printsrcinfo > .SRCINFO) || {
+            echo "::error::makepkg --printsrcinfo failed" >&2; exit 1;
+          }
+          cp "${work}/.SRCINFO" aur/.SRCINFO
+
+      - name: Commit and push to AUR
+        env:
+          PKG: yet-another-cisco-connect-bin
+        run: |
+          set -euo pipefail
+          cp out/PKGBUILD aur/PKGBUILD
+
+          git -C aur config user.name  "github-actions[bot]"
+          git -C aur config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Re-triggering the same tag changes nothing; skip the push then.
+          git -C aur add PKGBUILD .SRCINFO
+          if ! git -C aur diff --cached --quiet; then
+            git -C aur commit -m "chore: update ${PKG} to ${{ steps.rel.outputs.pkgver }}"
+            git -C aur push origin HEAD:master
+            echo "::notice::Pushed ${PKG} ${{ steps.rel.outputs.pkgver }} to AUR"
+          else
+            echo "::notice::No changes vs AUR — nothing to push"
+          fi
