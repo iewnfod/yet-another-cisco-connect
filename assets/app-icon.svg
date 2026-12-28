@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The nine bars of the cisco.com header logo, the same points as
+       `BARS` in src/lib/ciscoBars.ts, at 70% of the canvas. -->
+  <rect width="1024" height="1024" rx="224" fill="#1A73E8"/>
+  <g fill="#fff" transform="translate(153.5 413.4) scale(6.634)">
+    <rect x="0" y="17.57" width="4.68" height="5.02" rx="2.34"/>
+    <rect x="12.95" y="11.11" width="4.68" height="11.48" rx="2.34"/>
+    <rect x="25.83" y="2.25" width="4.68" height="25.21" rx="2.34"/>
+    <rect x="38.83" y="11.11" width="4.68" height="11.48" rx="2.34"/>
+    <rect x="51.75" y="17.57" width="4.68" height="5.02" rx="2.34"/>
+    <rect x="64.70" y="11.11" width="4.68" height="11.48" rx="2.34"/>
+    <rect x="77.58" y="2.25" width="4.68" height="25.21" rx="2.34"/>
+    <rect x="90.58" y="11.11" width="4.68" height="11.48" rx="2.34"/>
+    <rect x="103.38" y="17.57" width="4.68" height="5.02" rx="2.34"/>
+  </g>
+</svg>

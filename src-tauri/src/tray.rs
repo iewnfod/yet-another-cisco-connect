@@ -3,7 +3,7 @@
 //! ```text
 //!   setup ──▶ tray icon ── menu event ──▶ reveal / connect / disconnect / exit
 //!     │                       ▲
-//!     │                       │ text, checked, enabled
+//!     │                       │ text, checked, enabled, picture
 //!     │    yacc:state ──▶ refresh ◀── save_profile, delete_profile, set_tray_text
 //!     └── yacc:auth-form ──▶ reveal
 //! ```
@@ -12,6 +12,9 @@
 //! changed, so its items are kept and updated in place. Which profile holds
 //! the tunnel is shown by a check mark; the items need no other wording than
 //! the titles the user chose and four phrases the interface translates.
+//!
+//! The picture of the icon has three forms: no badge, an amber one while an
+//! attempt is under way, a green one while the tunnel is up.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -67,11 +70,21 @@ impl Default for TrayText {
     }
 }
 
+/// Which of the three pictures the icon shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Icon {
+    Idle,
+    Connecting,
+    Connected,
+}
+
 /// What changes while the application runs.
 struct Inner {
     text: TrayText,
     /// One item per profile, in the order of the menu.
     profiles: Vec<(String, CheckMenuItem)>,
+    /// The picture shown now, so that it is replaced only when it changes.
+    icon: Icon,
 }
 
 /// The menu behind the tray icon. It is managed only when the icon exists.
@@ -94,7 +107,7 @@ pub fn setup(app: &mut App) {
         }
     };
     let built = TrayIconBuilder::<tauri::Wry>::with_id(TRAY_ID)
-        .icon(tauri::include_image!("icons/32x32.png"))
+        .icon(tauri::include_image!("icons/tray-idle.png"))
         .tooltip(APP_NAME)
         .menu(&tray.menu)
         // A left click shows the window instead of the menu. Whether the
@@ -149,6 +162,7 @@ fn menu(app: &mut App) -> tauri::Result<Tray> {
         inner: Mutex::new(Inner {
             text,
             profiles: Vec::new(),
+            icon: Icon::Idle,
         }),
     })
 }
@@ -166,7 +180,8 @@ pub fn set_text(app: &AppHandle, text: TrayText) {
     let _ = tray.stop.set_text(stop_label(state.as_ref(), &inner.text));
 }
 
-/// Brings the menu in line with the profiles and the connection state.
+/// Brings the menu and the picture in line with the profiles and the
+/// connection state.
 pub fn refresh(app: &AppHandle) {
     let Some(tray) = app.try_state::<Tray>() else {
         return;
@@ -185,6 +200,12 @@ pub fn refresh(app: &AppHandle) {
     }
     let _ = tray.stop.set_enabled(active.is_some());
     let _ = tray.stop.set_text(stop_label(state.as_ref(), &inner.text));
+    // The picture goes with the state. It is set when it changes, not on
+    // every refresh.
+    let icon = icon_for(state.as_ref());
+    if inner.icon != icon && set_icon(app, icon) {
+        inner.icon = icon;
+    }
 }
 
 /// Shows the main window and brings it to the front.
@@ -303,6 +324,28 @@ fn active_profile(state: Option<&StateEvent>) -> Option<&str> {
         .and_then(|state| state.profile_id.as_deref())
 }
 
+/// The picture for a connection state: the tunnel is up, an attempt is under
+/// way, or neither.
+fn icon_for(state: Option<&StateEvent>) -> Icon {
+    match state.map(|state| state.phase) {
+        Some(Phase::Connected) => Icon::Connected,
+        Some(Phase::Connecting) => Icon::Connecting,
+        _ => Icon::Idle,
+    }
+}
+
+/// Shows the picture of a state on the tray icon. Whether it succeeded; a
+/// failure is then tried again on the next refresh.
+fn set_icon(app: &AppHandle, icon: Icon) -> bool {
+    let picture = match icon {
+        Icon::Idle => tauri::include_image!("icons/tray-idle.png"),
+        Icon::Connecting => tauri::include_image!("icons/tray-connecting.png"),
+        Icon::Connected => tauri::include_image!("icons/tray-connected.png"),
+    };
+    app.tray_by_id(TRAY_ID)
+        .is_some_and(|handle| handle.set_icon(Some(picture)).is_ok())
+}
+
 /// What the stop item ends: the attempt under way, or the connection.
 fn stop_label<'a>(state: Option<&StateEvent>, text: &'a TrayText) -> &'a str {
     match state.map(|state| state.phase) {
@@ -402,5 +445,21 @@ mod tests {
         assert!(!same_ids(ids(&two), &profiles(&["a"])));
         assert!(!same_ids(ids(&profiles(&["a"])), &two));
         assert!(same_ids([].into_iter(), &[]));
+    }
+
+    #[test]
+    fn the_icon_follows_the_connection_state() {
+        assert_eq!(icon_for(None), Icon::Idle);
+        for phase in [Phase::Disconnected, Phase::Error] {
+            assert_eq!(
+                icon_for(Some(&event(phase, Some("a")))),
+                Icon::Idle,
+                "{phase:?} holds no tunnel"
+            );
+        }
+        let connecting = event(Phase::Connecting, Some("a"));
+        assert_eq!(icon_for(Some(&connecting)), Icon::Connecting);
+        let connected = event(Phase::Connected, Some("a"));
+        assert_eq!(icon_for(Some(&connected)), Icon::Connected);
     }
 }

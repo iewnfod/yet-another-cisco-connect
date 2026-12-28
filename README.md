@@ -57,6 +57,7 @@ proxies:
 
 - 托盘菜单列出全部配置。点击一个配置即开始连接，窗口随之显示并打开该配置的页面；网关要求输入时，表单显示在那里。
 - 正在连接或已连接的配置带勾选标记，其余配置在此期间不可选。“断开连接”在连接过程中显示为“取消”。
+- 图标右下角的圆点表示连接状态：琥珀色为连接中，绿色为已连接，没有圆点为未连接。
 - 关闭窗口默认只隐藏窗口，连接继续，通过托盘菜单的“退出”结束应用。在“设置”里可以关闭“关闭窗口后保留在托盘”，关闭窗口就退出。
 - 应用已在运行时再次启动，显示原有窗口，不启动第二个进程。
 - 左键单击托盘图标显示窗口。是否生效取决于桌面是否把单击转交给应用；右键菜单始终可用。
@@ -120,7 +121,7 @@ title = "香港大學"
 | IPv6 | 协议栈只处理 IPv4 |
 | HTTP 代理 | 未实现 |
 | 代理访问认证 | 支持用户名和密码（RFC 1929）。密码以明文保存在配置文件中 |
-| 系统托盘 | 需要桌面提供 StatusNotifierItem host，GNOME 要另装 AppIndicator 扩展。没有 host 时关闭窗口即退出。菜单不区分“连接中”和“已连接”，图标不随连接状态变化 |
+| 系统托盘 | 需要桌面提供 StatusNotifierItem host，GNOME 要另装 AppIndicator 扩展。没有 host 时关闭窗口即退出。菜单不区分“连接中”和“已连接” |
 | 1Password 的无终端调用 | 应用从桌面启动器启动时没有控制终端。调研记录引用的社区报告称部分桌面环境会因此拒绝 `op` 连接桌面应用，GNOME 下未复现。本应用未做专项验证 |
 
 ## 开发
@@ -130,6 +131,17 @@ cargo test                       # src-tauri
 cargo clippy --all-targets -- -D warnings
 pnpm build
 ```
+
+图标从 `assets/` 下的 SVG 生成。应用图标由 Tauri CLI 生成各平台的全部尺寸；托盘图标有未连接、连接中、已连接三张，用 `rsvg-convert` 渲染：
+
+```sh
+pnpm tauri icon assets/app-icon.svg
+for state in idle connecting connected; do
+  rsvg-convert -w 32 -h 32 assets/tray/$state.svg -o src-tauri/icons/tray-$state.png
+done
+```
+
+`tauri icon` 还会输出 `android/`、`ios/` 和 `64x64.png`，本项目用不到，生成后删除。
 
 代码结构：
 
@@ -143,6 +155,7 @@ pnpm build
 | `src-tauri/src/tray.rs` | 托盘菜单，以及关闭窗口时隐藏还是退出 |
 | `src/i18n/` | 简体中文和英文词典 |
 | `src/state/` | Context Provider |
+| `assets/` | 应用图标和托盘图标的 SVG 源文件 |
 
 界面文字由前端翻译。后端事件只携带消息键和参数，两个词典的键由类型检查保持一致。托盘菜单的固定文字同样出自这两个词典，前端通过 `set_tray_text` 命令交给后端；前端加载之前菜单显示英文。
 
