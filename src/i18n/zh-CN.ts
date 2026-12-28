@@ -21,6 +21,9 @@ export const zhCN = {
   "home.empty.title": "还没有配置",
   "home.empty.body": "新建一个配置，填入网关地址即可开始。",
 
+  "tray.show": "显示主窗口",
+  "tray.quit": "退出",
+
   "profile.gateway": "连接到",
   "profile.connect": "连接",
   "profile.disconnect": "断开连接",
@@ -102,6 +105,9 @@ export const zhCN = {
   "settings.proxyAuth": "访问认证",
   "settings.proxyAuthHint": "留空则任何本机程序都可以使用这个代理。密码以明文保存在配置文件中。",
   "profile.proxyAuth": "使用前需要设置里的用户名和密码",
+  "settings.closeToTray": "关闭窗口后保留在托盘",
+  "settings.closeToTrayHint":
+    "连接不会中断，通过托盘菜单中的“退出”结束应用。桌面没有托盘时，关闭窗口仍然会退出。",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

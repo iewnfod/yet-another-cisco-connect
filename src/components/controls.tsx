@@ -384,6 +384,46 @@ export function SelectField({ label, value, options, onChange, disabled }: Selec
   );
 }
 
+interface SwitchFieldProps {
+  label: string;
+  /** A line of help text under the label. */
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+/** A label with help text, and a switch on its right. */
+export function SwitchField({ label, hint, checked, onChange }: SwitchFieldProps) {
+  const { ink, themeColor } = useAppearance();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={cx(
+        "flex w-full shrink-0 items-center justify-between gap-3 rounded-2xl text-left outline-none",
+        "transition-scale duration-200 active:scale-[0.98] focus:ring-2 focus:ring-black/25",
+      )}
+    >
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className="text-sm">{label}</span>
+        {hint && <span className="text-xs leading-relaxed opacity-70">{hint}</span>}
+      </span>
+      <span
+        aria-hidden
+        className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
+        style={{ backgroundColor: checked ? themeColor : withAlpha(ink, 0.24) }}
+      >
+        <span
+          className="absolute top-1 size-4 rounded-full bg-white shadow-raised transition-all"
+          style={{ left: checked ? 24 : 4 }}
+        />
+      </span>
+    </button>
+  );
+}
+
 /**
  * Back, edit and settings buttons, whichever apply to the current screen.
  *

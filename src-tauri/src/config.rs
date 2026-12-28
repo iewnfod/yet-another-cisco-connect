@@ -98,6 +98,9 @@ pub struct Settings {
     pub socks5_user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub socks5_password: Option<String>,
+    /// Closing the window hides it and keeps the connection up; the
+    /// application then ends from the tray menu. Off closes as before.
+    pub close_to_tray: bool,
 }
 
 impl Default for Settings {
@@ -109,6 +112,7 @@ impl Default for Settings {
             accent_color: "#1A73E8".to_owned(),
             socks5_user: None,
             socks5_password: None,
+            close_to_tray: true,
         }
     }
 }
@@ -670,6 +674,22 @@ gateway = "vpn2fa.hku.hk"
         let (text, decoded) = round_trip(&config);
         assert!(text.contains("socks5User = \"alice\""), "{text}");
         assert!(text.contains("socks5Password = \"s3cret\""), "{text}");
+        assert_eq!(decoded, config);
+    }
+
+    #[test]
+    fn closing_to_the_tray_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().close_to_tray);
+
+        // A file written before the setting existed keeps the default.
+        let cache = decode(b"[app.settings]\nsocks5Port = 2080\n").unwrap();
+        let config: AppConfig = serde_json::from_value(cache[STORE_KEY].clone()).unwrap();
+        assert!(config.settings.close_to_tray);
+
+        let mut config = AppConfig::default();
+        config.settings.close_to_tray = false;
+        let (text, decoded) = round_trip(&config);
+        assert!(text.contains("closeToTray = false"), "{text}");
         assert_eq!(decoded, config);
     }
 

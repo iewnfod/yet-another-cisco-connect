@@ -1,15 +1,16 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 
 import { Backdrop, BrandTitle } from "./components/Backdrop";
 import { LoadError, LogPanel } from "./components/LogPanel";
 import { TopBar } from "./components/controls";
 import { detectLocale, I18nProvider, useI18n, type MessageKey } from "./i18n";
+import { api } from "./lib/api";
 import { cx } from "./lib/cx";
 import { AppearanceProvider, type Appearance } from "./state/AppearanceContext";
 import { ConfigProvider, useConfig } from "./state/ConfigContext";
 import { NavigationProvider, useNavigation, type View } from "./state/NavigationContext";
-import { VpnProvider } from "./state/VpnContext";
+import { useVpn, VpnProvider } from "./state/VpnContext";
 import type { AppConfig, Locale, Profile } from "./types";
 import { HomeView } from "./views/HomeView";
 import { ProfileEditView } from "./views/ProfileEditView";
@@ -44,13 +45,55 @@ function Shell() {
 
   return (
     <I18nProvider locale={locale} onLocaleChange={setLocale}>
+      <TrayTextSync />
       <VpnProvider>
         <NavigationProvider>
+          <ConnectionFocus />
           <Screen />
         </NavigationProvider>
       </VpnProvider>
     </I18nProvider>
   );
+}
+
+/** Hands the tray menu its wording, again whenever the language changes. */
+function TrayTextSync() {
+  const { t } = useI18n();
+  useEffect(() => {
+    // Without a tray icon the backend keeps the text to itself; nothing here waits on it.
+    void api
+      .setTrayText({
+        show: t("tray.show"),
+        disconnect: t("profile.disconnect"),
+        cancel: t("common.cancel"),
+        quit: t("tray.quit"),
+      })
+      .catch(() => undefined);
+  }, [t]);
+  return null;
+}
+
+/**
+ * Opens the screen of the profile the connection is about: when a connection
+ * starts, which is how the window follows one begun from the tray menu, and
+ * again when the gateway asks for input.
+ */
+function ConnectionFocus() {
+  const { state, authForm } = useVpn();
+  const { navigate } = useNavigation();
+  const profileId = authForm
+    ? state?.profileId
+    : state?.phase === "connecting"
+      ? state.profileId
+      : undefined;
+
+  // Only a change of that profile navigates, so that a screen the user moves
+  // to meanwhile is left alone. `navigate` is read as of the render that
+  // brings the new target.
+  useEffect(() => {
+    if (profileId) navigate({ name: "profile", profileId });
+  }, [profileId]);
+  return null;
 }
 
 /** The frame every screen shares: backdrop, panel on the left, and on the right the log where there is one. */

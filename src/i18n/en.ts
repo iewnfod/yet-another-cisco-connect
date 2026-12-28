@@ -22,6 +22,9 @@ export const en: Record<MessageKey, string> = {
   "home.empty.title": "No profiles yet",
   "home.empty.body": "Create a profile with your gateway address to get started.",
 
+  "tray.show": "Show window",
+  "tray.quit": "Quit",
+
   "profile.gateway": "Connect to",
   "profile.connect": "Connect",
   "profile.disconnect": "Disconnect",
@@ -106,4 +109,7 @@ export const en: Record<MessageKey, string> = {
   "settings.proxyAuthHint":
     "Leave empty to let any local program use the proxy. The password is kept in plain text in the configuration file.",
   "profile.proxyAuth": "Needs the user name and password from Settings",
+  "settings.closeToTray": "Keep running when the window closes",
+  "settings.closeToTrayHint":
+    "Connections stay up; quit from the tray menu. Without a tray on the desktop, closing the window still quits.",
 };

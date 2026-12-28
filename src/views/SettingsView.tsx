@@ -2,7 +2,7 @@ import { Check, Loader2, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
-import { CardIconButton, GlassCard, PillButton, SelectField, TextField } from "../components/controls";
+import { CardIconButton, GlassCard, PillButton, SelectField, SwitchField, TextField } from "../components/controls";
 import { CARD_CONTENT, SETTINGS_CARD_LAYOUT_ID } from "../components/motion";
 import { useI18n } from "../i18n";
 import { api, describeError } from "../lib/api";
@@ -30,6 +30,7 @@ export function SettingsView() {
   const [port, setPort] = useState(String(settings?.socks5Port ?? DEFAULT_PORT));
   const [proxyUser, setProxyUser] = useState(settings?.socks5User ?? "");
   const [proxyPassword, setProxyPassword] = useState(settings?.socks5Password ?? "");
+  const [closeToTray, setCloseToTray] = useState(settings?.closeToTray ?? true);
   const [accent, setAccent] = useState(normalizeHex(settings?.accentColor, DEFAULT_ACCENT));
   const [op, setOp] = useState<OpStatus | null>(null);
   const [saving, setSaving] = useState(false);
@@ -64,6 +65,7 @@ export function SettingsView() {
         socks5Host: host,
         socks5Port: Number(port),
         accentColor: accent,
+        closeToTray,
         ...credentials,
       });
       setSaved(true);
@@ -155,6 +157,17 @@ export function SettingsView() {
                 />
               </span>
             </label>
+
+            <section
+              style={{ borderTop: `1px solid ${withAlpha(ink, 0.14)}`, paddingTop: 16 }}
+            >
+              <SwitchField
+                label={t("settings.closeToTray")}
+                hint={t("settings.closeToTrayHint")}
+                checked={closeToTray}
+                onChange={setCloseToTray}
+              />
+            </section>
 
             <section
               className="flex items-start justify-between gap-3"

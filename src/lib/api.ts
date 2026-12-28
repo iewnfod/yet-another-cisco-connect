@@ -12,6 +12,7 @@ import type {
   Profile,
   Settings,
   StateEvent,
+  TrayText,
 } from "../types";
 
 /** Every backend command. Errors arrive as strings. */
@@ -29,6 +30,7 @@ export const api = {
   vpnState: () => invoke<StateEvent | null>("vpn_state"),
   submitAuth: (reply: AuthFormReply) => invoke<void>("submit_auth", { reply }),
   cancelAuth: () => invoke<void>("cancel_auth"),
+  setTrayText: (text: TrayText) => invoke<void>("set_tray_text", { text }),
 };
 
 /** Event names emitted by the backend. */

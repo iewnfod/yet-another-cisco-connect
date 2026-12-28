@@ -71,6 +71,8 @@ export interface Settings {
   /** Clients of the local proxy have to present these; absent leaves it open. */
   socks5User?: string;
   socks5Password?: string;
+  /** Closing the window hides it and keeps the connection up; the app then ends from the tray menu. */
+  closeToTray: boolean;
 }
 
 export interface AppConfig {
@@ -81,4 +83,12 @@ export interface AppConfig {
 export interface OpStatus {
   installed: boolean;
   version?: string;
+}
+
+/** Wording of the tray menu, in the language on screen. */
+export interface TrayText {
+  show: string;
+  disconnect: string;
+  cancel: string;
+  quit: string;
 }

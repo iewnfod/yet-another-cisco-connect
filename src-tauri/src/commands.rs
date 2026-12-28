@@ -6,10 +6,11 @@
 use std::{path::Path, sync::Arc};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::config::{self, AppConfig, ConfigError, Profile, Settings};
 use crate::onepassword::{OpCli, OpError};
+use crate::tray::{self, TrayText};
 use crate::vpn::{AuthFormReply, Phase, StateEvent, Vpn, VpnError, auth::AuthError};
 
 /// Result of looking for the 1Password CLI.
@@ -34,6 +35,7 @@ pub fn save_profile(app: tauri::AppHandle, mut profile: Profile) -> Result<AppCo
     let mut config = config::load(&app)?;
     config.upsert(profile);
     config::store(&app, &mut config)?;
+    tray::refresh(&app);
     Ok(config)
 }
 
@@ -55,6 +57,7 @@ pub fn delete_profile(
         return Err(ConfigError::NotFound);
     }
     config::store(&app, &mut config)?;
+    tray::refresh(&app);
     Ok(config)
 }
 
@@ -115,16 +118,19 @@ pub async fn op_verify(reference: String, otp: bool) -> Result<(), OpError> {
 }
 
 #[tauri::command]
-pub fn connect(
-    app: tauri::AppHandle,
-    vpn: State<'_, Arc<Vpn>>,
-    profile_id: String,
-) -> Result<(), VpnError> {
-    let config = config::load(&app).map_err(|error| VpnError::Config(error.to_string()))?;
+pub fn connect(app: tauri::AppHandle, profile_id: String) -> Result<(), VpnError> {
+    connect_profile(&app, &profile_id)
+}
+
+/// Starts connecting a profile in the background, from the window or from
+/// the tray menu.
+pub fn connect_profile(app: &tauri::AppHandle, profile_id: &str) -> Result<(), VpnError> {
+    let config = config::load(app).map_err(|error| VpnError::Config(error.to_string()))?;
     let profile = config
-        .profile(&profile_id)
+        .profile(profile_id)
         .cloned()
         .ok_or(VpnError::NotFound)?;
+    let vpn = app.state::<Arc<Vpn>>();
     vpn.connect(
         profile,
         crate::vpn::ProxyConfig::from_settings(&config.settings),
@@ -149,4 +155,10 @@ pub fn submit_auth(vpn: State<'_, Arc<Vpn>>, reply: AuthFormReply) -> Result<(),
 #[tauri::command]
 pub fn cancel_auth(vpn: State<'_, Arc<Vpn>>) {
     vpn.auth().cancel();
+}
+
+/// Hands the tray menu its wording in the language on screen.
+#[tauri::command]
+pub fn set_tray_text(app: tauri::AppHandle, text: TrayText) {
+    tray::set_text(&app, text);
 }
