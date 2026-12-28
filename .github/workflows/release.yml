@@ -73,6 +73,8 @@ jobs:
       # dynamically — its soname is the same on Ubuntu and Arch.
       # cmake: building the static libxml2 in a later step (needs >= 3.18;
       # listed explicitly rather than relying on the runner image).
+      # libarchive-tools: bsdtar, used by the "Check .deb linkage" step to
+      # unpack the .deb. NOT preinstalled on the ubuntu-22.04 runner image.
       # libappindicator3-dev is NOT a runtime dependency: the tray uses
       # linux-ksni. It is here because tauri-cli's bundler looks the
       # appindicator library up with pkg-config whenever the `tray-icon`
@@ -88,6 +90,7 @@ jobs:
             build-essential \
             pkg-config \
             cmake \
+            libarchive-tools \
             libwebkit2gtk-4.1-dev \
             libappindicator3-dev \
             librsvg2-dev \
@@ -195,6 +198,11 @@ jobs:
           tmp="$(mktemp -d)"
           bsdtar -xOf "${deb}" 'data.tar.*' | bsdtar -xf - -C "${tmp}"
           bin="${tmp}/usr/bin/yet-another-cisco-connect"
+          if [[ ! -f "${bin}" ]]; then
+            echo "::error::${bin} not found inside ${deb}; the .deb layout changed"
+            find "${tmp}" -maxdepth 3 >&2
+            exit 1
+          fi
           {
             echo "## ELF NEEDED — ${deb##*/}"
             echo '```'
