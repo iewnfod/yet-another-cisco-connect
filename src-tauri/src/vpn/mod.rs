@@ -13,6 +13,7 @@
 //! does not expose it), so this module is the only source of log lines.
 
 pub mod auth;
+mod ca;
 
 use std::{
     collections::BTreeMap,
@@ -396,6 +397,16 @@ impl<R: Runtime> Vpn<R> {
             .map_err(failed)?;
         client.set_external_auth_allowed(true);
         client.set_log_level(anyconnect::LogLevel::Info);
+        // The OpenSSL bundled by the release build has no usable default
+        // trust store; see `ca`. A profile that pins the gateway certificate
+        // gets no CA file: OpenConnect loads the CA file regardless of its
+        // system-trust setting, so handing it one would let any publicly
+        // trusted certificate through without matching the pin.
+        if profile.server_cert_hash.is_none()
+            && let Some(ca_file) = ca::system_ca_file()
+        {
+            client.set_ca_file(ca_file).map_err(failed)?;
+        }
 
         match client.obtain_cookie() {
             Ok(()) => {}

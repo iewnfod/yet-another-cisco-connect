@@ -49,6 +49,8 @@ Release 工作流不需要其他 secret。应用没有自动更新功能，不�
 
 - 构建机是 Ubuntu，`libssl` 的 soname 是 `libssl.so.3`，`libxml2` 是 `libxml2.so.2`。Arch 当前分别是 `libssl.so.4` 和 `libxml2.so.16`。动态链接的产物在 Arch 上无法启动，而 AUR 包只是把 `.deb` 里的文件重新打包。
 - OpenSSL 通过 `cargo build --features bundled-openssl` 从源码构建（`src-tauri/Cargo.toml`）。本地构建不启用这个 feature，仍然使用系统库。
+- 这份 OpenSSL 的 `OPENSSLDIR` 是构建机上的路径 `/usr/local/ssl`，在用户机器上不存在，默认找不到系统 CA。v0.1.0 的发布包因此连接任何网关都会报 `unable to get local issuer certificate`。现在应用在连接前通过 `set_ca_file` 显式加载系统 CA bundle（`src-tauri/src/vpn/ca.rs`）。配置了服务器证书指纹的配置不加 CA file：OpenConnect 加载 CA file 时不看它的 system-trust 开关，给了的话任何系统信任的证书都会通过验证而不再和指纹比对。
+- 本地很难复现这个问题，有两层原因：本地构建链接的是系统 libssl（`OPENSSLDIR` 是 `/etc/ssl`）；即使启用 `bundled-openssl`，`cargo run` / `cargo test` 启动的进程也不是启动器环境，因为 cargo 会在自己进程里为 libgit2 设置 `SSL_CERT_FILE` 和 `SSL_CERT_DIR`，子进程会继承这两个变量。要验证，运行 `cargo test --features bundled-openssl -- --ignored --nocapture ca_file_makes`，它先清掉这两个变量，再对一个真实网关各做一次不设和设置 CA bundle 的 TLS 握手。
 - libxml2 由 Release 工作流用 cmake 构建，版本号写在 `release.yml` 的 `LIBXML2_VERSION`，通过环境变量 `ANYCONNECT_LIBXML2_DIR` 交给 `anyconnect-sys`。
 - 产物依赖的动态库是 `webkit2gtk-4.1`、`gtk3`、`dbus`、`zlib`，这些 soname 在 Ubuntu 和 Arch 上相同。AUR 包的 `depends` 与此对应。
 
