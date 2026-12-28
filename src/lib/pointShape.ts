@@ -24,8 +24,9 @@ export interface PointShape {
   centerY: number;
   /** How fast it turns around its centre, in radians per second; 0 keeps it still. */
   spin: number;
-  /** Its outline as an SVG path in the same units, for the fallback. */
+  /** Its outline as an SVG path in the same units, for the fallback, and the rule that fills it. */
   path: string;
+  fillRule?: "evenodd" | "nonzero";
   /** Of all the points, how many lie inside the shape; the rest form the halo around it. */
   inside: number;
   /**
@@ -33,6 +34,62 @@ export interface PointShape {
    * thinning away from its surface. Positions are relative to its centre.
    */
   points(inside: number, total: number): Float32Array;
+}
+
+/** A flat shape in the plane of the screen, which `extrude` gives a thickness. */
+export interface Section {
+  /** A point chosen evenly from the face, with the direction from the centre out to the rim there. */
+  face(random: () => number): [number, number, number, number];
+  /** A point chosen evenly along the outline, with its outward normal. */
+  rim(random: () => number): [number, number, number, number];
+  faceArea: number;
+  rimLength: number;
+}
+
+/**
+ * A section thickened along the viewer's line of sight. Three points in four
+ * lie on one of its surfaces, the rest fill its volume; the halo steps off
+ * the surfaces by up to a few times `reach`.
+ */
+export function extrude(
+  section: Section,
+  depth: number,
+  seed: number,
+  reach: number,
+): PointShape["points"] {
+  const half = depth / 2;
+  return (inside, total) => {
+    const random = seeded(seed);
+    const face = section.faceArea;
+    const rim = section.rimLength * depth;
+    const records = new Float32Array(total * RECORD);
+    for (let i = 0; i < total; i++) {
+      // A point inside lies on a surface or fills the volume; one of the halo starts from a surface and steps off it.
+      const within = i < inside;
+      const onSurface = within ? random() < 0.75 : true;
+      const pick = random() * (2 * face + rim);
+      const part = onSurface ? (pick < face ? "front" : pick < 2 * face ? "back" : "rim") : "volume";
+      const off = within ? 0 : haloReach(random) * reach;
+      let x: number, y: number, z: number, nx: number, ny: number, nz: number;
+      if (part === "rim") {
+        [x, y, nx, ny] = section.rim(random);
+        x += nx * off;
+        y += ny * off;
+        z = (random() * 2 - 1) * half;
+        nz = 0;
+      } else {
+        [x, y, nx, ny] = section.face(random);
+        z = part === "front" ? -half - off : part === "back" ? half + off : (random() * 2 - 1) * half;
+        if (part === "volume") nz = 0;
+        else [nx, ny, nz] = [0, 0, part === "front" ? -1 : 1];
+      }
+      const lit = brightness(random, within);
+      // Nearer the viewer is positive; the shape is `depth` deep.
+      const front = -z / half;
+      records.set([x, y, z, nx, ny, nz, lit, front], i * RECORD);
+    }
+    return records;
+  };
 }
 
 /** Random numbers from a fixed seed, so that the points are the same every time. */

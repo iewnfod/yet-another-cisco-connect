@@ -1,10 +1,10 @@
 @import "tailwindcss";
-@import "@fontsource/pinyon-script/400.css";
+@import "@fontsource/corinthia/400.css";
 
 /* Font stacks: the script face is the application name, serif carries the
    profile names, sans is everything else. */
 @theme {
-  --font-script: "Pinyon Script", "Brush Script MT", cursive;
+  --font-script: "Corinthia", "Brush Script MT", cursive;
   --font-serif: "Noto Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun",
     serif;
   --font-sans: system-ui, "Noto Sans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei",
@@ -12,6 +12,10 @@
   /* Cards, inputs and value boxes share one shadow, as in the design file:
      offset 2, blur 4, black at 25%. Six pixels of free space suffice. */
   --shadow-raised: 0 2px 4px rgb(0 0 0 / 0.25);
+  /* Cards and buttons that motion animates transition only the press-down
+     scale: a CSS transition on transform or opacity would run behind the
+     values motion writes every frame. */
+  --transition-property-scale: scale;
   /* Dropdown popups fade in; see `Dropdown.tsx`. */
   --animate-pop-in: pop-in 150ms ease-out;
   @keyframes pop-in {

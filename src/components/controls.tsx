@@ -9,14 +9,29 @@ import {
   type CSSProperties,
   type InputHTMLAttributes,
   type ReactNode,
+  useRef,
 } from "react";
 import { ArrowLeft, Loader2, Pencil, Settings } from "lucide-react";
+import { motion, type TargetAndTransition } from "motion/react";
 
 import { Dropdown, type Choice } from "./Dropdown";
+import {
+  CARD_EXIT,
+  CARD_LAYOUT,
+  CARD_RADIUS,
+  MD,
+  PILL_RADIUS,
+  ROUND_BUTTON_RADIUS,
+  SETTINGS_CARD_LAYOUT_ID,
+  screenShowsCard,
+  useMediaQuery,
+  useRoundCorners,
+} from "./motion";
 import { useI18n } from "../i18n";
 import { cx } from "../lib/cx";
 import { inkOnAccent, withAlpha } from "../lib/color";
 import { useAppearance } from "../state/AppearanceContext";
+import { useConfig } from "../state/ConfigContext";
 import { useNavigation } from "../state/NavigationContext";
 
 /// How much of the card color shows through a card.
@@ -33,6 +48,18 @@ const fieldStyle = (): CSSProperties => ({
   backgroundColor: "#FFFFFF",
   color: INPUT_INK,
 });
+
+/**
+ * How a shared card or button leaves. It fades only where the screen that
+ * arrives shows nothing of the same id to take its place; where something
+ * does, the shared transition has the opacity.
+ */
+export function useCardExit(layoutId?: string): TargetAndTransition | undefined {
+  const { view } = useNavigation();
+  const { config } = useConfig();
+  if (!layoutId) return undefined;
+  return screenShowsCard(view, config, layoutId) ? undefined : CARD_EXIT;
+}
 
 interface MaterialProps {
   /// Background color, usually translucent.
@@ -76,24 +103,57 @@ export function Material({ tint, blur, shadow, tintClassName }: MaterialProps) {
   );
 }
 
+interface GlassCardProps {
+  children: ReactNode;
+  className?: string;
+  /**
+   * Shares the card's place and size with the element that carries the same
+   * id on another screen: the card opens out of it or closes back into it.
+   */
+  layoutId?: string;
+}
+
 /** A card in the profile's color. Padding is given by the caller. */
-export function GlassCard({ children, className }: { children: ReactNode; className?: string }) {
+export function GlassCard({ children, className, layoutId }: GlassCardProps) {
   const { cardColor, ink } = useAppearance();
+  const exit = useCardExit(layoutId);
+  const ref = useRef<HTMLDivElement>(null);
+  const corners = useRoundCorners(CARD_RADIUS, ref, layoutId !== undefined);
   return (
-    <div className={cx("relative isolate rounded-2xl", className)} style={{ color: ink }}>
+    <motion.div
+      ref={ref}
+      {...corners}
+      layoutId={layoutId}
+      transition={{ layout: CARD_LAYOUT }}
+      exit={exit}
+      // Above the cards around it while it opens or closes; one that takes
+      // its place comes later in the document and so lies above it.
+      className={cx("relative isolate rounded-2xl", layoutId && "z-10", className)}
+      style={{ color: ink }}
+    >
       <Material tint={withAlpha(cardColor, CARD_OPACITY)} blur="backdrop-blur-xl" shadow="shadow-raised" />
       {children}
-    </div>
+    </motion.div>
   );
 }
 
-interface PillButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+/**
+ * The native animation and drag events are left out: motion has events of
+ * these names with other signatures, and this button uses neither.
+ */
+interface PillButtonProps
+  extends Omit<
+    ButtonHTMLAttributes<HTMLButtonElement>,
+    "onAnimationStart" | "onDrag" | "onDragStart" | "onDragEnd"
+  > {
   /** Shows a spinner and disables the button. */
   busy?: boolean;
   /** Lets the backdrop show through: 80% opaque, with the backdrop blurred. */
   translucent?: boolean;
   /** Uses the application-wide accent color instead of the profile's theme. */
   accent?: boolean;
+  /** As on `GlassCard`: the button opens into a card that carries the same id. */
+  layoutId?: string;
 }
 
 /** The capsule button used for every primary action. */
@@ -101,6 +161,7 @@ export function PillButton({
   busy = false,
   translucent = false,
   accent = false,
+  layoutId,
   className,
   children,
   disabled,
@@ -109,16 +170,26 @@ export function PillButton({
 }: PillButtonProps) {
   const { themeColor, accentColor } = useAppearance();
   const color = accent ? accentColor : themeColor;
+  const exit = useCardExit(layoutId);
+  const ref = useRef<HTMLButtonElement>(null);
+  const corners = useRoundCorners(PILL_RADIUS, ref, layoutId !== undefined);
   return (
-    <button
+    <motion.button
       {...rest}
+      ref={ref}
+      {...corners}
       type={type}
       disabled={disabled || busy}
+      layoutId={layoutId}
+      transition={{ layout: CARD_LAYOUT }}
+      exit={exit}
       className={cx(
         "inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 rounded-full px-6",
-        "text-sm font-normal transition duration-200 select-none",
+        "text-sm font-normal transition-scale duration-200 select-none",
         "active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60",
         translucent && "relative isolate",
+        // As on `GlassCard`.
+        layoutId && "z-10",
         className,
       )}
       style={{
@@ -129,7 +200,7 @@ export function PillButton({
       {translucent && <Material tint={withAlpha(color, 0.8)} blur="backdrop-blur-lg" />}
       {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
       {children}
-    </button>
+    </motion.button>
   );
 }
 
@@ -140,20 +211,35 @@ export function PillButton({
 export function IconButton({
   label,
   onClick,
+  layoutId,
   children,
 }: {
   label: string;
   onClick: () => void;
+  /** As on `GlassCard`: the button opens into a card that carries the same id. */
+  layoutId?: string;
   children: ReactNode;
 }) {
   const { cardColor, ink } = useAppearance();
+  const exit = useCardExit(layoutId);
+  const ref = useRef<HTMLButtonElement>(null);
+  const corners = useRoundCorners(ROUND_BUTTON_RADIUS, ref, layoutId !== undefined);
   return (
-    <button
+    <motion.button
+      ref={ref}
+      {...corners}
       type="button"
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="group relative isolate flex size-9 items-center justify-center rounded-full transition duration-200 active:scale-95 [&>svg]:size-4"
+      layoutId={layoutId}
+      transition={{ layout: CARD_LAYOUT }}
+      exit={exit}
+      className={cx(
+        "group relative isolate flex size-9 items-center justify-center rounded-full transition-scale duration-200 active:scale-95 [&>svg]:size-4",
+        // As on `GlassCard`.
+        layoutId && "z-10",
+      )}
       style={{ color: ink }}
     >
       <Material
@@ -163,7 +249,7 @@ export function IconButton({
         tintClassName="group-hover:brightness-110"
       />
       {children}
-    </button>
+    </motion.button>
   );
 }
 
@@ -311,6 +397,11 @@ export function TopBar({ title, column = false }: { title?: string; column?: boo
   const canGoBack = view.name !== "home";
   const profileId = view.name === "profile" ? view.profileId : undefined;
   const canOpenSettings = view.name === "home" || view.name === "profile";
+  // The bar and the column each hold a settings button and show one of them,
+  // by window width. Only the one that shows shares the settings card's id;
+  // a hidden button measures as nothing, and the card would open from there.
+  const wide = useMediaQuery(MD);
+  const settingsCardId = column === wide ? SETTINGS_CARD_LAYOUT_ID : undefined;
 
   const back = canGoBack ? (
     <IconButton label={t("common.back")} onClick={() => navigate({ name: "home" })}>
@@ -323,7 +414,11 @@ export function TopBar({ title, column = false }: { title?: string; column?: boo
     </IconButton>
   ) : null;
   const settings = canOpenSettings ? (
-    <IconButton label={t("home.settings")} onClick={() => navigate({ name: "settings" })}>
+    <IconButton
+      label={t("home.settings")}
+      layoutId={settingsCardId}
+      onClick={() => navigate({ name: "settings" })}
+    >
       <Settings aria-hidden />
     </IconButton>
   ) : null;

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useI18n } from "../i18n";
 import { bars } from "../lib/ciscoBars";
 import { gear } from "../lib/gear";
+import { plus } from "../lib/plus";
 import type { PointShape } from "../lib/pointShape";
 import type { Appearance } from "../state/AppearanceContext";
 import { useAppearance } from "../state/AppearanceContext";
@@ -15,14 +16,15 @@ import { ShapeBackdrop } from "./ShapeBackdrop";
 const FADE = 0.35;
 
 /** The shape shown behind a screen that has no profile of its own. */
-const SHAPES: Record<Exclude<Appearance["backdrop"], "profile">, PointShape> = { bars, gear };
+const SHAPES: Record<Exclude<Appearance["backdrop"], "profile">, PointShape> = { bars, gear, plus };
 
 /**
- * Full-window background, always behind everything else. The home screen and
- * the settings screen show one of the application's shapes; every other
- * screen shows the profile's photo, or a gradient of its card color.
- * Changing between a shape and a photo cross-fades. Both shapes share one
- * layer, so that the points fly from one to the other instead of starting over.
+ * Full-window background, always behind everything else. The home screen, the
+ * settings screen and the new-profile screen show one of the application's
+ * shapes; every other screen shows the profile's photo, or a gradient of its
+ * card color. Changing between a shape and a photo cross-fades. All shapes
+ * share one layer, so that the points fly from one to the other instead of
+ * starting over.
  *
  * A photo is covered by the `.veil` tint, which keeps it clear behind the
  * card and darkens the area where text is shown.
@@ -73,7 +75,7 @@ export function BrandTitle() {
   const { backdropInk } = useAppearance();
   return (
     <h1
-      className="hidden text-right text-[42px] leading-[1.15] font-script select-none md:block"
+      className="hidden text-right text-[46px] leading-[1.15] font-script select-none md:block"
       style={{ color: backdropInk }}
     >
       <span className="block">{t("app.name.line1")}</span>

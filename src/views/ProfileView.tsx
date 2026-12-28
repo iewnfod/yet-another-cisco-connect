@@ -1,4 +1,5 @@
 import { Check, Copy, Loader2 } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { GatewayField, ProfileHeading } from "../components/ProfileHeading";
@@ -9,55 +10,77 @@ import {
   SelectField,
   TextField,
 } from "../components/controls";
+import { CARD_CONTENT, cardLayoutId } from "../components/motion";
 import { useI18n } from "../i18n";
 import { cx } from "../lib/cx";
-import { useAppearance } from "../state/AppearanceContext";
+import { AppearanceProvider, useAppearance } from "../state/AppearanceContext";
 import { useConfig } from "../state/ConfigContext";
 import { useNavigation } from "../state/NavigationContext";
 import { useVpn } from "../state/VpnContext";
-import type { AuthFormView } from "../types";
+import type { AuthFormView, Profile } from "../types";
 
 /**
  * One profile. As in the design file, the heading is followed by the gateway
  * and whatever the connection asks for, while the button stays at the bottom
  * of the card.
+ *
+ * The card is the list card of the same profile opened up, and closes back
+ * into it.
  */
 export function ProfileView() {
-  const { view, navigate } = useNavigation();
+  const { view, previous, navigate } = useNavigation();
   const { config } = useConfig();
-  const { state, authForm } = useVpn();
-  const profileId = view.name === "profile" ? view.profileId : "";
+  // While the screen is leaving, the navigation has moved on. It keeps
+  // showing the profile it was opened for, or its card would go at once.
+  const open = view.name === "profile" ? view : previous;
+  const profileId = open?.name === "profile" ? open.profileId : "";
   const profile = config?.profile.find((entry) => entry.id === profileId);
 
   // The profile went away while it was open: go back to the list.
   useEffect(() => {
-    if (config && !profile) navigate({ name: "home" });
-  }, [config, profile, navigate]);
+    if (view.name === "profile" && config && !profile) navigate({ name: "home" });
+  }, [view, config, profile, navigate]);
   if (!profile) return null;
 
-  const mine = state?.profileId === profileId;
+  return (
+    // The screen keeps the profile's colors while it is leaving; those of
+    // the frame around it already follow the screen that arrives.
+    <AppearanceProvider profile={profile}>
+      <ProfileScreen profile={profile} />
+    </AppearanceProvider>
+  );
+}
+
+function ProfileScreen({ profile }: { profile: Profile }) {
+  const { state, authForm } = useVpn();
+  const id = cardLayoutId(profile.id);
+
+  const mine = state?.profileId === profile.id;
   const phase = mine ? state.phase : "disconnected";
   const live = phase === "connecting" || phase === "connected";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-            {/* The card itself never scrolls: the blurred material is positioned
+      {/* The card itself never scrolls: the blurred material is positioned
           against it and would scroll away. Content scrolls in an inner area
           whose free space keeps the focus rings of the inputs whole. */}
-      <GlassCard className="flex min-h-0 flex-1 flex-col px-8 pt-5 pb-[35px]">
+      <GlassCard layoutId={id} className="flex min-h-0 flex-1 flex-col px-8 pt-5 pb-[35px]">
         <div className="-mx-3 -my-1 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 py-1">
-          <ProfileHeading title={profile.title} subtitle={profile.subtitle} />
-          {authForm && live ? (
-            <AuthForm key={authForm.id} form={authForm} />
-          ) : phase === "connected" ? (
-            <ConnectedPanel />
-          ) : phase === "connecting" ? (
-            <ConnectingPanel />
-          ) : phase === "error" ? (
-            <ErrorPanel />
-          ) : (
-            <IdlePanel />
-          )}
+          <ProfileHeading layoutId={id} title={profile.title} subtitle={profile.subtitle} />
+          {/* Everything but the heading arrives once the card has mostly opened. */}
+          <motion.div className="flex min-h-0 flex-1 flex-col gap-5" {...CARD_CONTENT}>
+            {authForm && live ? (
+              <AuthForm key={authForm.id} form={authForm} />
+            ) : phase === "connected" ? (
+              <ConnectedPanel />
+            ) : phase === "connecting" ? (
+              <ConnectingPanel />
+            ) : phase === "error" ? (
+              <ErrorPanel />
+            ) : (
+              <IdlePanel />
+            )}
+          </motion.div>
         </div>
       </GlassCard>
     </div>

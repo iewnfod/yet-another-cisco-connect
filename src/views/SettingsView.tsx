@@ -1,7 +1,9 @@
 import { Check, Loader2, RefreshCw } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { CardIconButton, GlassCard, PillButton, SelectField, TextField } from "../components/controls";
+import { CARD_CONTENT, SETTINGS_CARD_LAYOUT_ID } from "../components/motion";
 import { useI18n } from "../i18n";
 import { api, describeError } from "../lib/api";
 import { DEFAULT_ACCENT, normalizeHex, withAlpha } from "../lib/color";
@@ -75,8 +77,17 @@ export function SettingsView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <GlassCard className="flex min-h-0 flex-1 flex-col px-8 pt-6 pb-8">
-        <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-1 flex-col gap-4">
+      {/* The card is the settings button opened up, and closes back into it. */}
+      <GlassCard
+        layoutId={SETTINGS_CARD_LAYOUT_ID}
+        className="flex min-h-0 flex-1 flex-col px-8 pt-6 pb-8"
+      >
+        {/* Everything in the card arrives once the card has mostly opened. */}
+        <motion.form
+          onSubmit={(event) => void submit(event)}
+          className="flex min-h-0 flex-1 flex-col gap-4"
+          {...CARD_CONTENT}
+        >
           {/* Free space on every side keeps the focus ring of the inputs whole;
               the negative margins leave the content where it was. */}
           <div className="-mx-3 -mt-1 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 pt-1 pb-2">
@@ -187,7 +198,7 @@ export function SettingsView() {
               {saved ? t("settings.saved") : t("common.save")}
             </PillButton>
           </div>
-        </form>
+        </motion.form>
       </GlassCard>
     </div>
   );

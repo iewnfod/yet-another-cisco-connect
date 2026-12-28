@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 
 import { Backdrop, BrandTitle } from "./components/Backdrop";
 import { LoadError, LogPanel } from "./components/LogPanel";
@@ -17,9 +18,13 @@ import { SettingsView } from "./views/SettingsView";
 
 export default function App() {
   return (
-    <ConfigProvider>
-      <Shell />
-    </ConfigProvider>
+    // With the system set to reduce motion, cards fade between their forms
+    // instead of opening and closing.
+    <MotionConfig reducedMotion="user">
+      <ConfigProvider>
+        <Shell />
+      </ConfigProvider>
+    </MotionConfig>
   );
 }
 
@@ -55,11 +60,14 @@ function Screen() {
   const { t } = useI18n();
   const title = screenTitle(view, config, t);
   const settings = view.name === "settings";
-  // The log follows a profile's connection; the home and settings screens have none.
-  const showsLog = view.name === "profile" || view.name === "edit";
+  // The log follows a stored profile's connection; the home, settings and new-profile screens have none.
+  const showsLog = view.name === "profile" || (view.name === "edit" && !isNewProfile(view, config));
 
   return (
-    <AppearanceProvider profile={profileFor(view, config)} backdrop={backdropFor(view)}>
+    <AppearanceProvider
+      profile={profileFor(view, config)}
+      backdrop={backdropFor(view, config)}
+    >
       <div className="relative flex h-dvh min-h-0 w-full flex-col overflow-hidden md:flex-row">
         <Backdrop />
         {/* Narrow windows stack the panel above the log; wide ones split left
@@ -84,7 +92,19 @@ function Screen() {
           <div className="md:hidden">
             <TopBar title={title} />
           </div>
-          {loadError ? <LoadError /> : config ? screenFor(view) : null}
+          {loadError ? (
+            <LoadError />
+          ) : config ? (
+            // A screen that is left stays where it was, out of the flow and
+            // inert, until everything in it has finished leaving. The shell
+            // itself fades nothing: a card shared with the arriving screen
+            // crosses over inside it and has to stay opaque on both sides.
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div key={viewKey(view)} className="flex min-h-0 flex-1 flex-col">
+                {screenFor(view)}
+              </motion.div>
+            </AnimatePresence>
+          ) : null}
         </main>
         {/* On wide windows they form a column beside the card. Its last button
             is centred on the "new profile" button, which is 40px high and
@@ -119,6 +139,23 @@ function screenTitle(
   }
 }
 
+/**
+ * Tells the screens apart for the presence around them, and one profile's
+ * screens from another's.
+ */
+function viewKey(view: View): string {
+  switch (view.name) {
+    case "home":
+      return "home";
+    case "profile":
+      return `profile:${view.profileId}`;
+    case "edit":
+      return `edit:${view.profileId ?? ""}`;
+    case "settings":
+      return "settings";
+  }
+}
+
 function screenFor(view: View) {
   switch (view.name) {
     case "home":
@@ -132,10 +169,17 @@ function screenFor(view: View) {
   }
 }
 
-/** The backdrop follows the profile on screen; the home and settings screens show a shape of the application's instead. */
-function backdropFor(view: View): Appearance["backdrop"] {
+/** Whether the screen edits a profile that is not stored yet: the editor opens with an id before the first save. */
+function isNewProfile(view: View, config: AppConfig | null): boolean {
+  return view.name === "edit" && !config?.profile.some((entry) => entry.id === view.profileId);
+}
+
+/** The backdrop follows the profile on screen; screens without one show a shape of the application's instead. */
+function backdropFor(view: View, config: AppConfig | null): Appearance["backdrop"] {
   if (view.name === "home") return "bars";
   if (view.name === "settings") return "gear";
+  // A stored profile keeps its own.
+  if (isNewProfile(view, config)) return "plus";
   return "profile";
 }
 

@@ -1,13 +1,16 @@
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { ImagePlus, Loader2, Plus, Trash2, X } from "lucide-react";
+import { motion } from "motion/react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { CardIconButton, GlassCard, PillButton, TextField } from "../components/controls";
+import { CARD_CONTENT, cardLayoutId } from "../components/motion";
 import { useI18n } from "../i18n";
 import { api, describeError } from "../lib/api";
 import { cx } from "../lib/cx";
 import { DEFAULT_ACCENT, DEFAULT_CARD, normalizeHex, withAlpha } from "../lib/color";
-import { useAppearance } from "../state/AppearanceContext";
+import { newProfileId } from "../lib/id";
+import { AppearanceProvider, useAppearance } from "../state/AppearanceContext";
 import { useConfig } from "../state/ConfigContext";
 import { useNavigation } from "../state/NavigationContext";
 import type { Profile } from "../types";
@@ -27,22 +30,40 @@ type OptionalField =
   | "logo"
   | "backgroundImage";
 
-/** New profiles get their id here, so the view can open them right after saving. */
-function newProfileId(): string {
-  return typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "";
+/**
+ * The editor. Its card is the detail card of the profile it edits, or the
+ * "new profile" button it was opened from, and the detail card it saves to.
+ */
+export function ProfileEditView() {
+  const { view, previous } = useNavigation();
+  const { config } = useConfig();
+  // While the screen is leaving, the navigation has moved on. It keeps the
+  // profile it was opened for, or its colors would change under it.
+  const open = view.name === "edit" ? view : previous;
+  const profileId = open?.name === "edit" ? open.profileId : undefined;
+  // `undefined` for a profile that is being made.
+  const existing = profileId ? config?.profile.find((entry) => entry.id === profileId) : undefined;
+
+  return (
+    // The screen keeps the profile's colors while it is leaving; those of
+    // the frame around it already follow the screen that arrives.
+    <AppearanceProvider profile={existing}>
+      <ProfileForm profileId={profileId} existing={existing} />
+    </AppearanceProvider>
+  );
 }
 
 /** Creates a profile or edits an existing one. */
-export function ProfileEditView() {
-  const { view, navigate } = useNavigation();
-  const { config, saveProfile, deleteProfile } = useConfig();
+function ProfileForm({ profileId, existing }: { profileId?: string; existing?: Profile }) {
+  const { navigate } = useNavigation();
+  const { saveProfile, deleteProfile } = useConfig();
   const { ink } = useAppearance();
   const { t } = useI18n();
-  const profileId = view.name === "edit" ? view.profileId : undefined;
-  const existing = profileId ? config?.profile.find((entry) => entry.id === profileId) : undefined;
 
+  // A new profile takes the id it was opened under, so that its card is the
+  // button's from the start and the detail card's after saving.
   const [draft, setDraft] = useState<Profile>(
-    () => existing ?? { id: newProfileId(), title: "", gateway: "" },
+    () => existing ?? { id: profileId ?? newProfileId(), title: "", gateway: "" },
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,8 +110,16 @@ export function ProfileEditView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <GlassCard className="flex min-h-0 flex-1 flex-col px-8 pt-6 pb-8">
-        <form onSubmit={(event) => void submit(event)} className="flex min-h-0 flex-1 flex-col gap-4">
+      <GlassCard
+        layoutId={draft.id ? cardLayoutId(draft.id) : undefined}
+        className="flex min-h-0 flex-1 flex-col px-8 pt-6 pb-8"
+      >
+        {/* Everything in the card arrives once the card has mostly opened. */}
+        <motion.form
+          onSubmit={(event) => void submit(event)}
+          className="flex min-h-0 flex-1 flex-col gap-4"
+          {...CARD_CONTENT}
+        >
           {/* Free space on every side keeps the focus ring of the inputs whole;
               the negative margins leave the content where it was. */}
           <div className="-mx-3 -mt-1 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 pt-1 pb-2">
@@ -204,7 +233,7 @@ export function ProfileEditView() {
               </PillButton>
             </div>
           </div>
-        </form>
+        </motion.form>
       </GlassCard>
     </div>
   );

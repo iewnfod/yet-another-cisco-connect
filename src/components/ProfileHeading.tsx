@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
 
+import { CARD_LAYOUT } from "./motion";
 import { useI18n } from "../i18n";
 import { cx } from "../lib/cx";
 import { withAlpha } from "../lib/color";
@@ -25,12 +27,21 @@ export function ProfileHeading({
   title,
   subtitle,
   compact = false,
+  layoutId,
 }: {
   title: string;
   subtitle?: string;
   compact?: boolean;
+  /**
+   * Derives the ids the logo and the names share between the list card and
+   * the detail card. Each then moves and scales on its own instead of
+   * stretching with the card, which changes height several times over.
+   */
+  layoutId?: string;
 }) {
   const { logoUrl, ink } = useAppearance();
+  const logoId = layoutId ? `${layoutId}-logo` : undefined;
+  const namesId = layoutId ? `${layoutId}-names` : undefined;
   // `null` until the image dimensions are known.
   const [wide, setWide] = useState<boolean | null>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -51,10 +62,12 @@ export function ProfileHeading({
   return (
     <div className={cx("flex min-w-0 items-center", compact ? "gap-3" : "gap-2")}>
       {logoUrl ? (
-        <img
+        <motion.img
           ref={image}
           src={logoUrl}
           alt=""
+          layoutId={logoId}
+          transition={{ layout: CARD_LAYOUT }}
           // Hidden until it is known whether the name has to be set next to it.
           className={cx(
             "shrink-0 object-contain",
@@ -67,8 +80,10 @@ export function ProfileHeading({
           }}
         />
       ) : (
-        <span
+        <motion.span
           aria-hidden
+          layoutId={logoId}
+          transition={{ layout: CARD_LAYOUT }}
           className={cx(
             "flex shrink-0 items-center justify-center rounded-xl font-serif font-semibold",
             compact ? "size-10 text-lg" : "size-12 text-2xl",
@@ -76,10 +91,10 @@ export function ProfileHeading({
           style={{ backgroundColor: withAlpha(ink, 0.12), color: ink }}
         >
           {Array.from(title)[0] ?? "?"}
-        </span>
+        </motion.span>
       )}
       {showText && (
-        <div className="min-w-0">
+        <motion.div layoutId={namesId} transition={{ layout: CARD_LAYOUT }} className="min-w-0">
           {/* The full name stays readable; only the subtitle of a list card is cut short. */}
           <div
             className={cx(
@@ -99,7 +114,7 @@ export function ProfileHeading({
               {subtitle}
             </div>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   );

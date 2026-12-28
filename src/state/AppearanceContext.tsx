@@ -23,7 +23,7 @@ export interface Appearance {
   /** Text color for the area behind the cards. */
   backdropInk: string;
   /** What lies behind the cards: the profile's own setting, or one of the application's shapes. */
-  backdrop: "profile" | "bars" | "gear";
+  backdrop: "profile" | "bars" | "gear" | "plus";
   backdropUrl: string | null;
   logoUrl: string | null;
 }

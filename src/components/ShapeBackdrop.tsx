@@ -37,7 +37,7 @@ export function ShapeBackdrop({ shape }: { shape: PointShape }) {
             animate={still || shape.spin === 0 ? undefined : { rotate: 360 }}
             transition={{ duration: (Math.PI * 2) / shape.spin, ease: "linear", repeat: Infinity }}
           >
-            <path d={shape.path} fill={accentColor} fillRule="evenodd" />
+            <path d={shape.path} fill={accentColor} fillRule={shape.fillRule ?? "evenodd"} />
           </motion.svg>
         </motion.div>
       </AnimatePresence>
